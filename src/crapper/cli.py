@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from crapper import __version__
 from crapper.analyze import analyze_files
 from crapper.coverage import load_bundle
 from crapper.exclude import Exclusions
@@ -66,6 +67,7 @@ Svelte component scripts (.svelte), Rust (.rs), Python (.py), Swift (.swift).
 
 Options:
   -h, --help                    Print this help and exit.
+  -V, --version                 Print the krapper and parser versions and exit.
   --root <path>                 Project root. Metrics are written here.
                                 Default: the current directory.
   -s, --source-root <path>      Walk this tree instead of the project root.
@@ -208,6 +210,8 @@ def parse_args(argv: list[str] | None = None) -> Options:
     args = list(sys.argv[1:] if argv is None else argv)
     if any(arg in {"-h", "--help"} for arg in args):
         return Options(action="help", message=HELP, exit_code=0)
+    if any(arg in {"-V", "--version"} for arg in args):
+        return Options(action="help", message=version_line(), exit_code=0)
     try:
         parsed = _argument_parser().parse_intermixed_args(args)
         options = Options(action="analyze", **vars(parsed))
@@ -365,6 +369,13 @@ def _discover(options: Options, root: Path) -> Selection:
     _warn_unconfirmed(unscored)
     _warn_unmatched(exclusions)
     return Selection(files, exclusions.listed(), unscored)
+
+
+def version_line() -> str:
+    """`krapper X (tree-sitter Y, tree-sitter-language-pack Z)`: field 2 is the version."""
+
+    parsers = ", ".join(f"{name} {installed}" for name, installed in parser_versions())
+    return f"krapper {__version__} ({parsers})"
 
 
 def _show_help(options: Options) -> int:

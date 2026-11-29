@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.1] - 2026-11-29
+
+### Added
+
+- `krapper --version` (or `-V`) prints `krapper <version> (tree-sitter <version>, tree-sitter-language-pack <version>)` and exits 0. The version is the second field.
+
+### Documentation
+
+- The README explains why a uv tool install should use the release wheel URL rather than a downloaded wheel: the requirements file pins that URL, and the URL keeps uv's tool receipt valid. It also explains how to check the hashes of a uv tool install with `uv pip install --reinstall --require-hashes`.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added
