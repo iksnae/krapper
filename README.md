@@ -27,6 +27,12 @@ Pass the wheel by its release URL, as above. The requirements file pins krapper 
 uv pip install --reinstall --python "$(uv tool dir)/krapper/bin/python" --require-hashes -r $r/krapper-0.4.1-requirements.txt
 ```
 
+For a hash-verified install outside uv's tool directory, use a new virtual environment. Nothing is installed yet, so every hash is checked:
+
+```sh
+python3 -m venv krapper-env && krapper-env/bin/pip install --require-hashes -r $r/krapper-0.4.1-requirements.txt
+```
+
 `krapper --version` prints the krapper and parser versions.
 
 ## Use
