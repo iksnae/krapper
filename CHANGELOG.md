@@ -5,12 +5,24 @@
 ### Added
 
 - The report header and `.metrics/crap.edn` name the installed `tree-sitter` and `tree-sitter-language-pack` versions. `crap.edn` has a `:parsers` map after `:entries`. Two reports with different parser versions may not be comparable.
+- `--exclude <path-or-glob>`, repeatable, leaves files and directories out of the report and the gate. Patterns are matched relative to `--root` and against each parent directory. `*` and `?` stay within a path segment, and `**` spans segments. Excluded paths are listed in the report header and as `:excluded` in `.metrics/crap.edn`. A pattern that matches no source file is reported on stderr. Excluded files remain coverage receipt inputs, so receipts are unchanged.
+- Rust files compiled only for tests are skipped. These are module files declared with `#[cfg(test)]` (or any cfg that holds only for tests) or named `tests`, including `#[path]` targets, and every module declared below one. A file that starts with `#![cfg(test)]` is skipped too. Naming such a file as a path still scores it.
 - Each release publishes `krapper-<version>-requirements.txt`, which pins every runtime dependency and the wheel by version and hash, and lists it in `SHA256SUMS`. See the README for a reproducible install.
+
+### Changed
+
+- **Behavior change:** a `--threshold` run exits 1 when a directory skipped by name alone (`build`, `coverage`, `dist`, `out` or `target`, outside a git checkout or unignored at the root) holds source files. Name the directory to score it, or `--exclude` it. Runs without `--threshold` only warn, as before.
+- **Behavior change:** Rust functions are skipped as test code when they or an enclosing module, impl or file carry a test-only cfg, such as `#[cfg(test)]` or `#[cfg(all(test, unix))]`, whatever the module is called. Before, only modules named `tests` were skipped. They still are.
 
 ### Fixed
 
 - `tree-sitter` is bounded to `>=0.25.2,<0.28`. The old `>=0.24` floor never applied, because `tree-sitter-language-pack` 0.13.0 requires 0.25.2, and nothing capped it. The test suite passes on 0.25.2, 0.26.0 and 0.27.0.
 - CI installs from a committed, hash-pinned `constraints.txt` and fails when it no longer matches `pyproject.toml`, so krapper's own measurement no longer drifts with new dependency releases.
+
+### Migration notes
+
+- Entries for Rust test code disappear from `.metrics/crap.edn`. That covers out-of-line test modules, `#[cfg(test)]` modules not named `tests` and `#[cfg(test)]` functions. A `--threshold` gate that failed on their N/A coverage can now pass.
+- A `--threshold` gate that passed while a name-skipped directory held source now exits 1. The message names each directory.
 
 ## [0.3.1] - 2026-11-25
 

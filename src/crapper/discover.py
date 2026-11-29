@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from crapper.exclude import Exclusions
+
 EXTENSIONS = {
     ".clj": "clojure",
     ".cljc": "clojure",
@@ -129,11 +131,23 @@ class SkipRule:
     ignored: frozenset[Path] | None = None
     # Left out by name alone, yet holding source files.
     unconfirmed: set[Path] = field(default_factory=set)
+    # Left out by `--exclude`. Checked before every other rule, so an
+    # excluded directory is never reported as skipped by name alone.
+    exclusions: Exclusions | None = None
 
     @classmethod
-    def for_project(cls, root: Path) -> "SkipRule":
+    def for_project(cls, root: Path, exclusions: Exclusions | None = None) -> "SkipRule":
         root = root.resolve()
-        return cls(root, ignored_directories(root))
+        return cls(root, ignored_directories(root), exclusions=exclusions)
+
+    def excludes_dir(self, path: Path) -> bool:
+        pattern = None if self.exclusions is None else self.exclusions.pattern_for(path)
+        if pattern is not None and _holds_source(path):
+            self.exclusions.record(path, pattern, is_dir=True)
+        return pattern is not None
+
+    def excludes_file(self, path: Path) -> bool:
+        return self.exclusions is not None and self.exclusions.excludes(path)
 
     def confirmed_output(self, path: Path) -> bool:
         if self.ignored is None:
@@ -173,7 +187,7 @@ def _holds_source(directory: Path) -> bool:
 def _kept(rule: SkipRule, directory: Path, names: list[str]) -> list[str]:
     kept = []
     for name in names:
-        if name in TEST_DIRS:
+        if name in TEST_DIRS or rule.excludes_dir(directory / name):
             continue
         if rule.skips(directory, name):
             rule.note_skipped(directory / name)
@@ -190,7 +204,7 @@ def _walk(root: Path, rule: SkipRule) -> list[Path]:
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = _kept(rule, Path(dirpath), dirnames)
-        found.extend(_sources_in(dirpath, filenames))
+        found.extend(path for path in _sources_in(dirpath, filenames) if not rule.excludes_file(path))
     return found
 
 

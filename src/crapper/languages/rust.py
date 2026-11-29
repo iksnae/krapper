@@ -3,13 +3,16 @@
 Decision points are `if` / `if let`, `for`, `while` / `while let`, `loop`,
 each `match` arm, `?`, and `&&` / `||`. Free functions are namespaced by the
 module path (`crate::foo::bar`). Methods are namespaced by the self type
-(`crate::foo::Widget`) so uml-viewer can join them to that type. Bodies inside
-`mod tests` are test code and are not scored.
+(`crate::foo::Widget`) so uml-viewer can join them to that type. Test code is
+not scored: a function under a cfg that holds only when building tests, on the
+function or on an enclosing module, impl or file, and a function inside a
+module named `tests`.
 """
 
 import re
 from pathlib import Path
 
+from crapper.languages.rust_cfg import scoped_predicates, only_for_tests
 from crapper.languages.treesitter import (
     absolute_path as _absolute,
     binary_logic,
@@ -60,8 +63,12 @@ def _ancestor_mods(data: bytes, node) -> list[str]:
     return names
 
 
-def _in_mod_named(data: bytes, node, name: str) -> bool:
-    return name in _ancestor_mods(data, node)
+def is_test_code(data: bytes, node) -> bool:
+    """Whether `node` is compiled only for tests, or sits in a module named `tests`."""
+
+    if "tests" in _ancestor_mods(data, node):
+        return True
+    return any(only_for_tests(predicate) for predicate in scoped_predicates(data, node))
 
 
 def _first_type_name(data: bytes, node) -> str | None:
@@ -159,7 +166,7 @@ def _impl_owner(data: bytes, node):
 def _is_production_function(data: bytes, node) -> bool:
     return (node.type == "function_item" and _has_block(node)
             and getattr(node.parent, "type", None) != "block"
-            and not _in_mod_named(data, node, "tests"))
+            and not is_test_code(data, node))
 
 
 def _record_function(data: bytes, node, modules: list[str], path: str) -> Function | None:

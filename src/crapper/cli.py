@@ -11,6 +11,7 @@ from pathlib import Path
 
 from crapper.analyze import analyze_files
 from crapper.coverage import load_bundle
+from crapper.exclude import Exclusions
 from crapper.discover import (
     CLOJURE_TEST_SUFFIXES,
     GO_TEST_SUFFIX,
@@ -32,6 +33,7 @@ from crapper.integrity import (
     unverified_swift_packages,
     verify,
 )
+from crapper.languages.rust_modules import files_only_for_tests
 from crapper.languages.treesitter import parser_versions
 from crapper.metrics import write_metrics
 from crapper.model import RunInfo
@@ -75,8 +77,12 @@ Options:
   --allow-unverified-coverage   Exploratory old reports only; cannot gate.
   --coverage-command <cmd>      Explicitly run this shell command, then read
                                 the reports it wrote (trusted projects only).
+  --exclude <path-or-glob>      Leave matching files and directories out of
+                                the report and the gate. May be repeated.
   --threshold <number>          Exit 2 when a CRAP score is above this;
-                                exit 1 if any entry has unavailable coverage.
+                                exit 1 if any entry has unavailable coverage,
+                                or if source was skipped by directory name
+                                alone and not excluded.
 
 Arguments:
   path              File or directory to analyze. Test paths are included when
@@ -94,7 +100,19 @@ Directories named {_OUTPUT_DIRS} are skipped as build output
 only when git ignores them or they sit directly under the project root.
 Anywhere else they are source and are scored. Outside a git checkout they are
 skipped at any depth. A warning lists each one skipped by name alone that
-holds source files; name the directory to score it.
+holds source files; name the directory to score it, or --exclude it.
+
+--exclude patterns are matched against paths relative to --root, and against
+each parent directory, so a directory pattern excludes everything below it.
+* and ? stay within one path segment; ** matches any number of segments.
+Patterns are anchored at the root: use **/name to match at any depth.
+Excluded paths are listed in the report and in .metrics/crap.edn, and a
+pattern that matches no source file is reported. Excluded files still count
+as coverage receipt inputs.
+
+Rust files compiled only for tests are skipped: a module declared with
+#[cfg(test)] or named tests, and every module declared below one. So are
+functions marked #[cfg(test)] or inside such a module.
 
 Coverage formats (generate separately; default analysis executes no tools):
   Clojure      clj -M:cov --lcov, then Cloverage form counts or LCOV
@@ -131,6 +149,7 @@ class Options:
     threshold: float | None = None
     changed: bool = False
     allow_unverified_coverage: bool = False
+    excludes: list[str] = field(default_factory=list)
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -161,6 +180,7 @@ def _argument_parser():
     parser.add_argument("-s", "--source-root", dest="source_roots", action="append", default=[], type=_option_value)
     parser.add_argument("--coverage-command", type=_option_value)
     parser.add_argument("--threshold", type=_threshold)
+    parser.add_argument("--exclude", dest="excludes", action="append", default=[], type=_option_value)
     for flag in ("no-coverage", "use-existing-coverage", "allow-unverified-coverage", "changed"):
         parser.add_argument("--" + flag, action="store_true")
     parser.add_argument("positionals", nargs="*")
@@ -282,30 +302,62 @@ def _apply_filters(files: list[Path], filters: list[str]) -> list[Path]:
     return [path for path in files if any(item in path.as_posix() for item in filters)]
 
 
+def _without_excluded(files: list[Path], rule: SkipRule) -> list[Path]:
+    """Applies `--exclude` to files no walk visited: changed, and named, files."""
+
+    return [path for path in files if not rule.excludes_file(path)]
+
+
+def _without_rust_tests(files: list[Path], named: list[Path]) -> list[Path]:
+    """Drops Rust test modules, except files named explicitly as paths."""
+
+    tests = files_only_for_tests(files) - {path for path in named if path.is_file()}
+    return [path for path in files if path.resolve() not in tests]
+
+
 def select_files(options: Options, rule: SkipRule | None = None) -> list[Path]:
     root = options.project_root.resolve()
-    rule = rule or SkipRule.for_project(root)
+    rule = rule or SkipRule.for_project(root, Exclusions(root, tuple(options.excludes)))
     existing, filters = _positionals(root, options.positionals)
     files = _apply_filters(_selected(options, root, existing, rule), filters)
+    files = _without_rust_tests(_without_excluded(files, rule), existing)
     return sorted({path.resolve() for path in files}, key=lambda path: path.as_posix())
 
 
-def _warn_unconfirmed(root: Path, skipped: set[Path]) -> None:
-    if not skipped:
+@dataclass(frozen=True)
+class Selection:
+    """The files a run scores, and what discovery left out on the way."""
+
+    files: list[Path]
+    # Relative to the root. Excluded directories end with `/`.
+    excluded: tuple[str, ...] = ()
+    # Directories skipped by name alone that hold source files, relative to the root.
+    unscored: tuple[str, ...] = ()
+
+
+def _warn_unconfirmed(unscored: tuple[str, ...]) -> None:
+    if not unscored:
         return
-    names = ", ".join(sorted(path.relative_to(root).as_posix() for path in skipped))
     print(
-        f"WARNING: source files skipped by directory name and not scored: {names}. "
-        "Name a directory to score it.",
+        f"WARNING: source files skipped by directory name and not scored: {', '.join(unscored)}. "
+        "Name a directory to score it, or --exclude it.",
         file=sys.stderr,
     )
 
 
-def _discover(options: Options, root: Path) -> list[Path]:
-    rule = SkipRule.for_project(root)
+def _warn_unmatched(exclusions: Exclusions) -> None:
+    for pattern in exclusions.unmatched():
+        print(f"WARNING: --exclude {pattern} matched no source files.", file=sys.stderr)
+
+
+def _discover(options: Options, root: Path) -> Selection:
+    exclusions = Exclusions(root, tuple(options.excludes))
+    rule = SkipRule.for_project(root, exclusions)
     files = select_files(options, rule)
-    _warn_unconfirmed(root, rule.unconfirmed)
-    return files
+    unscored = tuple(sorted(path.relative_to(root).as_posix() for path in rule.unconfirmed))
+    _warn_unconfirmed(unscored)
+    _warn_unmatched(exclusions)
+    return Selection(files, exclusions.listed(), unscored)
 
 
 def _show_help(options: Options) -> int:
@@ -367,14 +419,25 @@ def _coverage_bundle(options: Options, root: Path, files: list[Path]):
     _require_bound_sources(root, files)
     return _verified_bundle(root)
 
-def _threshold_status(options: Options, entries) -> int:
+def _unevaluable(entries, unscored: tuple[str, ...]) -> str | None:
+    """Why a threshold cannot be judged. Missing data never passes a gate."""
+
+    if not entries:
+        return "no scorable entries."
+    if unscored:
+        return (f"source skipped by directory name alone: {', '.join(unscored)}. "
+                "Name each directory to score it, or --exclude it.")
+    if any(entry.crap is None for entry in entries):
+        return "coverage is unavailable for some entries."
+    return None
+
+
+def _threshold_status(options: Options, entries, unscored: tuple[str, ...] = ()) -> int:
     if options.threshold is None:
         return 0
-    if not entries:
-        print('Cannot evaluate CRAP threshold: no scorable entries.', file=sys.stderr)
-        return 1
-    if any(entry.crap is None for entry in entries):
-        print("Cannot evaluate CRAP threshold: coverage is unavailable for some entries.", file=sys.stderr)
+    reason = _unevaluable(entries, unscored)
+    if reason is not None:
+        print(f"Cannot evaluate CRAP threshold: {reason}", file=sys.stderr)
         return 1
     worst = max(entry.crap for entry in entries)
     if worst > options.threshold:
@@ -394,16 +457,16 @@ def _analyze_selection(options: Options, root: Path, files: list[Path]):
     return entries
 
 
-def _run_selection(options: Options, root: Path, files: list[Path]) -> int:
-    if not files:
+def _run_selection(options: Options, root: Path, selection: Selection) -> int:
+    if not selection.files:
         print("No source files to analyze.")
         return 1 if options.threshold is not None or options.coverage_command else 0
-    entries = _analyze_selection(options, root, files)
-    info = RunInfo(parsers=parser_versions())
+    entries = _analyze_selection(options, root, selection.files)
+    info = RunInfo(parsers=parser_versions(), excluded=selection.excluded)
     metrics = write_metrics(entries, root, info)
     print(format_report(entries, info), end="", flush=True)
     print(f"Wrote {metrics}", file=sys.stderr)
-    return _threshold_status(options, entries)
+    return _threshold_status(options, entries, selection.unscored)
 
 
 def run(argv: list[str] | None = None) -> int:

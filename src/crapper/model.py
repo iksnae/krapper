@@ -41,3 +41,5 @@ class RunInfo:
     # (distribution, version) of each parser package the scores came from.
     # Two reports are comparable only when these match.
     parsers: tuple[tuple[str, str], ...] = ()
+    # Paths relative to the root that `--exclude` removed. Directories end with `/`.
+    excluded: tuple[str, ...] = ()
