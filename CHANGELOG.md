@@ -7,6 +7,7 @@
 - The report header and `.metrics/crap.edn` name the installed `tree-sitter` and `tree-sitter-language-pack` versions. `crap.edn` has a `:parsers` map after `:entries`. Two reports with different parser versions may not be comparable.
 - `--exclude <path-or-glob>`, repeatable, leaves files and directories out of the report and the gate. Patterns are matched relative to `--root` and against each parent directory. `*` and `?` stay within a path segment, and `**` spans segments. Excluded paths are listed in the report header and as `:excluded` in `.metrics/crap.edn`. A pattern that matches no source file is reported on stderr. Excluded files remain coverage receipt inputs, so receipts are unchanged.
 - Rust files compiled only for tests are skipped. These are module files declared with `#[cfg(test)]` (or any cfg that holds only for tests) or named `tests`, including `#[path]` targets, and every module declared below one. A file that starts with `#![cfg(test)]` is skipped too. Naming such a file as a path still scores it.
+- Rust functions behind a Cargo feature the coverage run did not enable are **not built**, not unmeasured. This covers a `#[cfg]` mentioning `feature` on the function, on an enclosing `impl`, `mod`, trait or file, or on the `mod m;` declaration that loads its file or a parent module's file, when the coverage report has no lines for the function. The report counts them in a `Not built: N` header line and shows `not built` in the CRAP column. `crap.edn` adds `:na-reason :cfg-feature` after `:line` for them only. `--threshold` does not count them, and every other N/A still fails it. A gated function that the report does cover is scored normally.
 - Each release publishes `krapper-<version>-requirements.txt`, which pins every runtime dependency and the wheel by version and hash, and lists it in `SHA256SUMS`. See the README for a reproducible install.
 
 ### Changed
@@ -23,6 +24,7 @@
 
 - Entries for Rust test code disappear from `.metrics/crap.edn`. That covers out-of-line test modules, `#[cfg(test)]` modules not named `tests` and `#[cfg(test)]` functions. A `--threshold` gate that failed on their N/A coverage can now pass.
 - A `--threshold` gate that passed while a name-skipped directory held source now exits 1. The message names each directory.
+- A Rust `--threshold` gate that failed only on feature-gated N/A entries can now pass. The report's CRAP column is one character wider.
 
 ## [0.3.1] - 2026-11-25
 

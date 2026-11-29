@@ -1,4 +1,4 @@
-"""Rust source files that are compiled only for tests.
+"""Rust module files that are compiled only for tests, or only with a feature.
 
 A file is a test module when a `mod name;` declaration that is test code (see
 `rust.is_test_code`), or that is named `tests`, loads it, or when a test module declares it in turn. A
@@ -15,11 +15,13 @@ directory, or to the inline module's directory inside one.
 
 import os
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 from crapper.discover import ALWAYS_SKIP_DIRS, OUTPUT_DIRS, TEST_DIRS
 from crapper.languages.rust import _crate_name, is_test_code
-from crapper.languages.rust_cfg import cfg_predicates, path_attribute, only_for_tests
+from crapper.languages.rust_cfg import cfg_predicates, features, only_for_tests, path_attribute, scoped_predicates
 from crapper.languages.treesitter import child_of_type, descendants, node_text, parse
 
 _ROOT_FILES = {"mod.rs", "lib.rs", "main.rs"}
@@ -79,41 +81,85 @@ def _declares_tests(data: bytes, node) -> bool:
     return named or is_test_code(data, node)
 
 
-def _declared(file: Path) -> tuple[bool, list[tuple[Path, bool]]]:
-    """Whether `file` is test-only itself, and each module file it declares with
-    whether that declaration is test code."""
+class Declaration(NamedTuple):
+    """One `mod name;` that loads `child`."""
+
+    child: Path
+    test: bool
+    # Cargo features the declaration's cfg, or an enclosing item's, mentions.
+    features: frozenset[str]
+
+
+def _gates(data: bytes, node) -> frozenset[str]:
+    return frozenset(name for predicate in scoped_predicates(data, node) for name in features(predicate))
+
+
+@lru_cache(maxsize=4096)
+def _declared(file: Path, _stamp: tuple[int, int]) -> tuple[bool, tuple[Declaration, ...]]:
+    """Whether `file` is test-only itself, and each module file it declares.
+    `_stamp` (mtime, size) keeps the cache honest when a file changes."""
 
     data, tree = parse(file.read_text(encoding="utf-8", errors="replace"), "rust")
     whole = any(only_for_tests(predicate) for predicate in cfg_predicates(data, tree.root_node))
-    children = []
+    found = []
     for node in descendants(tree.root_node):
-        if _is_declaration(node):
-            child = _module_file(file, data, node)
-            if child is not None:
-                children.append((child, _declares_tests(data, node)))
-    return whole, children
+        child = _module_file(file, data, node) if _is_declaration(node) else None
+        if child is not None:
+            found.append(Declaration(child, _declares_tests(data, node), _gates(data, node)))
+    return whole, tuple(found)
 
 
-def _closure(graph: dict[Path, list[tuple[Path, bool]]], seeds: list[Path]) -> set[Path]:
+def _stamp(file: Path) -> tuple[int, int]:
+    status = file.stat()
+    return status.st_mtime_ns, status.st_size
+
+
+def _graph(paths: Iterable[Path]) -> tuple[dict[Path, tuple[Declaration, ...]], list[Path]]:
+    """Declarations of every file in the crates of `paths`, and the files that are test-only whole."""
+
+    crates = {_crate_dir(path.resolve()) for path in paths if path.suffix == ".rs"}
+    graph: dict[Path, tuple[Declaration, ...]] = {}
+    whole_files: list[Path] = []
+    for file in sorted({source for crate in crates for source in _crate_sources(crate)}):
+        whole, graph[file] = _declared(file, _stamp(file))
+        whole_files.extend([file] if whole else [])
+    return graph, whole_files
+
+
+def _closure(graph: dict[Path, tuple[Declaration, ...]], seeds: list[Path]) -> set[Path]:
     found: set[Path] = set()
     pending = list(seeds)
     while pending:
         current = pending.pop()
         if current not in found:
             found.add(current)
-            pending.extend(child for child, _test in graph.get(current, ()))
+            pending.extend(declaration.child for declaration in graph.get(current, ()))
     return found
 
 
 def files_only_for_tests(paths: Iterable[Path]) -> set[Path]:
     """The resolved `.rs` files among, and around, `paths` that are test modules."""
 
-    crates = {_crate_dir(path.resolve()) for path in paths if path.suffix == ".rs"}
-    graph: dict[Path, list[tuple[Path, bool]]] = {}
-    seeds: list[Path] = []
-    for file in sorted({source for crate in crates for source in _crate_sources(crate)}):
-        whole, children = _declared(file)
-        graph[file] = children
-        seeds.extend([file] if whole else [])
-        seeds.extend(child for child, test in children if test)
+    graph, seeds = _graph(paths)
+    seeds += [item.child for declarations in graph.values() for item in declarations if item.test]
     return _closure(graph, seeds)
+
+
+def module_features(paths: Iterable[Path]) -> dict[Path, tuple[str, ...]]:
+    """Cargo features that gate each module file through its declaration.
+
+    `#[cfg(feature = "x")] mod m;` gates `m.rs` and every module below it.
+    Features gathered along the way accumulate. Files with no gate are absent.
+    """
+
+    graph, _whole = _graph(paths)
+    found: dict[Path, set[str]] = {}
+    pending = [(item.child, item.features) for items in graph.values() for item in items if item.features]
+    while pending:
+        file, gates = pending.pop()
+        known = found.setdefault(file, set())
+        if gates <= known:
+            continue
+        known |= gates
+        pending.extend((item.child, frozenset(known | item.features)) for item in graph.get(file, ()))
+    return {file: tuple(sorted(gates)) for file, gates in found.items()}

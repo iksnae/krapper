@@ -32,6 +32,10 @@ def _edn_line(line: int | None) -> str:
     return "nil" if line is None else str(line)
 
 
+def _edn_na_reason(reason: str | None) -> str:
+    return "" if reason is None else f", :na-reason :{reason}"
+
+
 def _file(path: str, root: Path | None) -> str:
     """Path from `root`, with `/` separators. A file outside the root is reached
     with `..`, so the snapshot never records where the checkout lives.
@@ -73,6 +77,10 @@ def render_edn(entries: list[Entry], root: Path | None = None, run: RunInfo | No
     `:line` moves when the file is edited, so it locates a function and does
     not identify it across snapshots.
 
+    `:na-reason` follows `:line` only when the reason for nil coverage is
+    known. `:cfg-feature` means a Cargo feature the coverage run did not
+    enable compiled the function out.
+
     `:parsers` maps each parser distribution to its installed version.
     `:excluded` lists the paths `--exclude` removed. Both follow `:entries`
     and are left out when empty.
@@ -89,6 +97,7 @@ def render_edn(entries: list[Entry], root: Path | None = None, run: RunInfo | No
             f":crap {_edn_value(entry.crap)}, "
             f":file {_edn_string(_file(entry.path, root))}, "
             f":line {_edn_line(entry.line)}"
+            f"{_edn_na_reason(entry.na_reason)}"
             "}"
         )
     body = "\n".join(rows)

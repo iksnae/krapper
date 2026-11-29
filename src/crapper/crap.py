@@ -23,7 +23,7 @@ def round_metric(value: float | None) -> float | None:
     return round(float(value), 4)
 
 
-def make_entry(function: Function, coverage: float | None) -> Entry:
+def make_entry(function: Function, coverage: float | None, na_reason: str | None = None) -> Entry:
     coverage = round_metric(coverage)
     return Entry(
         name=function.name,
@@ -34,6 +34,7 @@ def make_entry(function: Function, coverage: float | None) -> Entry:
         path=function.path,
         language=function.language,
         line=function.start_line,
+        na_reason=na_reason,
     )
 
 
