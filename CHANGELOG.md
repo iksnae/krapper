@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The report header and `.metrics/crap.edn` name the installed `tree-sitter` and `tree-sitter-language-pack` versions. `crap.edn` has a `:parsers` map after `:entries`. Two reports with different parser versions may not be comparable.
+- Each release publishes `krapper-<version>-requirements.txt`, which pins every runtime dependency and the wheel by version and hash, and lists it in `SHA256SUMS`. See the README for a reproducible install.
+
+### Fixed
+
+- `tree-sitter` is bounded to `>=0.25.2,<0.28`. The old `>=0.24` floor never applied, because `tree-sitter-language-pack` 0.13.0 requires 0.25.2, and nothing capped it. The test suite passes on 0.25.2, 0.26.0 and 0.27.0.
+- CI installs from a committed, hash-pinned `constraints.txt` and fails when it no longer matches `pyproject.toml`, so krapper's own measurement no longer drifts with new dependency releases.
+
 ## [0.3.1] - 2026-11-25
 
 ### Fixed

@@ -1,4 +1,4 @@
-from crapper.model import Entry
+from crapper.model import Entry, RunInfo
 
 
 def _format_coverage(coverage: float | None) -> str:
@@ -13,7 +13,13 @@ def _format_crap(score: float | None) -> str:
     return f"{score:8.1f}"
 
 
-def format_report(entries: list[Entry]) -> str:
+def _parsers_line(run: RunInfo | None) -> list[str]:
+    if run is None or not run.parsers:
+        return []
+    return ["Parsers: " + ", ".join(f"{name} {version}" for name, version in run.parsers)]
+
+
+def format_report(entries: list[Entry], run: RunInfo | None = None) -> str:
     name_width = 30
     namespace_width = 35
     if entries:
@@ -27,7 +33,7 @@ def format_report(entries: list[Entry]) -> str:
     )
     separator = "-" * len(header)
     languages = ", ".join(sorted({entry.language for entry in entries}))
-    lines = ["CRAP Report", "==========="]
+    lines = ["CRAP Report", "===========", *_parsers_line(run)]
     if languages:
         lines.append(f"Languages: {languages}")
         lines.append("")

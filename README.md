@@ -12,6 +12,16 @@ uv tool install --python 3.12 https://github.com/iksnae/krapper/releases/downloa
 
 Add `--reinstall` to upgrade an existing installation. [Release downloads](https://github.com/iksnae/krapper/releases/tag/v0.3.1) include checksums.
 
+Scores depend on the tree-sitter parser versions, which the report header and `.metrics/crap.edn` record. Releases after 0.3.1 also publish `krapper-<version>-requirements.txt`, which pins every dependency and the wheel by version and hash. To install the same parsers on every machine, pass it as a constraint (uv checks versions, not hashes):
+
+```sh
+v=X.Y.Z   # a release after 0.3.1
+r="https://github.com/iksnae/krapper/releases/download/v$v"
+uv tool install --python 3.12 --constraint "$r/krapper-$v-requirements.txt" "$r/krapper-$v-py3-none-any.whl"
+```
+
+To also verify every hash, install into a virtual environment with `pip install --require-hashes -r "$r/krapper-$v-requirements.txt"`.
+
 ## Use
 
 Run from the project root:
@@ -41,7 +51,7 @@ From a fresh checkout:
 
 ```sh
 uv venv --python 3.12
-uv pip install -e '.[dev]'
+uv pip install --constraint constraints.txt -e '.[dev]'
 .venv/bin/python -m pytest -q
 ```
 

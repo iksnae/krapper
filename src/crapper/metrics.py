@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from crapper.model import Entry
+from crapper.model import Entry, RunInfo
 
 
 def metrics_path(root: Path) -> Path:
@@ -42,7 +42,14 @@ def _file(path: str, root: Path | None) -> str:
     return Path(os.path.relpath(path, root)).as_posix()
 
 
-def render_edn(entries: list[Entry], root: Path | None = None) -> str:
+def _edn_run(run: RunInfo | None) -> str:
+    if run is None or not run.parsers:
+        return ""
+    pairs = ", ".join(f"{_edn_string(name)} {_edn_string(version)}" for name, version in run.parsers)
+    return "\n :parsers {" + pairs + "}"
+
+
+def render_edn(entries: list[Entry], root: Path | None = None, run: RunInfo | None = None) -> str:
     """EDN map `{:entries [...]}` with crap4clj's keys, in crap4clj's order.
 
     uml-viewer groups this file by `:namespace` and joins each operation on
@@ -53,6 +60,9 @@ def render_edn(entries: list[Entry], root: Path | None = None) -> str:
     repeat; with `:file` and `:line` an entry is unique in its snapshot.
     `:line` moves when the file is edited, so it locates a function and does
     not identify it across snapshots.
+
+    `:parsers` maps each parser distribution to its installed version. It
+    follows `:entries` and is left out when `run` records none.
     """
 
     rows = []
@@ -69,13 +79,12 @@ def render_edn(entries: list[Entry], root: Path | None = None) -> str:
             "}"
         )
     body = "\n".join(rows)
-    if body:
-        return "{:entries [\n" + body + "\n]}\n"
-    return "{:entries []}\n"
+    vector = "[\n" + body + "\n]" if body else "[]"
+    return "{:entries " + vector + _edn_run(run) + "}\n"
 
 
-def write_metrics(entries: list[Entry], root: Path) -> Path:
+def write_metrics(entries: list[Entry], root: Path, run: RunInfo | None = None) -> Path:
     path = metrics_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_edn(entries, root), encoding="utf-8")
+    path.write_text(render_edn(entries, root, run), encoding="utf-8")
     return path
