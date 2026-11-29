@@ -17,6 +17,9 @@ class Function:
     # Mutator uses the span to give a nested handler the sites inside it.
     start_byte: int = -1
     end_byte: int = -1
+    # Cargo features a `#[cfg]` on the function or an enclosing item mentions.
+    # A gated function the coverage run did not build is "not built", not unmeasured.
+    cfg_features: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,12 @@ class Entry:
     language: str
     # First line of the function in `path`. None when the reader did not record it.
     line: int | None = None
+    # Why coverage is None, when it is known. NOT_BUILT: compiled out by a cfg
+    # feature the coverage run did not enable, so no gate counts it as missing.
+    na_reason: str | None = None
+
+
+NOT_BUILT = "cfg-feature"
 
 
 @dataclass(frozen=True)

@@ -165,6 +165,20 @@ def evaluate(tree, known) -> bool | None:
     return combine([evaluate(item, known) for item in tree[1]])
 
 
+def _options(tree) -> list[tuple[str, str | None]]:
+    if tree is None:
+        return []
+    if tree[0] == "option":
+        return [(tree[1], tree[2])]
+    return [option for item in tree[1] for option in _options(item)]
+
+
+def features(predicate: str) -> set[str]:
+    """Cargo features a cfg predicate mentions, enabled or not."""
+
+    return {value for name, value in _options(parse_predicate(predicate)) if name == "feature" and value}
+
+
 def _outside_tests(name: str, value: str | None) -> bool | None:
     return False if (name, value) == ("test", None) else None
 

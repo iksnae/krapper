@@ -114,6 +114,12 @@ Rust files compiled only for tests are skipped: a module declared with
 #[cfg(test)] or named tests, and every module declared below one. So are
 functions marked #[cfg(test)] or inside such a module.
 
+A Rust function under a cfg that mentions a Cargo feature, on itself or an
+enclosing module, impl or file, and absent from the coverage report, was not
+compiled in the measured build. It is reported as "not built", and
+--threshold does not count it as missing coverage. Every other N/A still
+fails the gate.
+
 Coverage formats (generate separately; default analysis executes no tools):
   Clojure      clj -M:cov --lcov, then Cloverage form counts or LCOV
   Java         Maven JaCoCo instruction coverage, for each pom.xml module
@@ -419,17 +425,29 @@ def _coverage_bundle(options: Options, root: Path, files: list[Path]):
     _require_bound_sources(root, files)
     return _verified_bundle(root)
 
-def _unevaluable(entries, unscored: tuple[str, ...]) -> str | None:
-    """Why a threshold cannot be judged. Missing data never passes a gate."""
+def _scored(entries) -> list[float]:
+    return [entry.crap for entry in entries if entry.crap is not None]
 
-    if not entries:
-        return "no scorable entries."
-    if unscored:
-        return (f"source skipped by directory name alone: {', '.join(unscored)}. "
-                "Name each directory to score it, or --exclude it.")
-    if any(entry.crap is None for entry in entries):
-        return "coverage is unavailable for some entries."
-    return None
+
+def _unmeasured(entries) -> bool:
+    return any(entry.crap is None and entry.na_reason is None for entry in entries)
+
+
+def _unevaluable(entries, unscored: tuple[str, ...]) -> str | None:
+    """Why a threshold cannot be judged. Missing data never passes a gate.
+
+    Entries that were not built are not missing data, but a gate needs at
+    least one score.
+    """
+
+    checks = (
+        (not entries, "no scorable entries."),
+        (bool(unscored), f"source skipped by directory name alone: {', '.join(unscored)}. "
+                         "Name each directory to score it, or --exclude it."),
+        (entries and _unmeasured(entries), "coverage is unavailable for some entries."),
+        (entries and not _scored(entries), "every entry is behind a cfg feature the coverage run did not enable."),
+    )
+    return next((reason for failed, reason in checks if failed), None)
 
 
 def _threshold_status(options: Options, entries, unscored: tuple[str, ...] = ()) -> int:
@@ -439,7 +457,7 @@ def _threshold_status(options: Options, entries, unscored: tuple[str, ...] = ())
     if reason is not None:
         print(f"Cannot evaluate CRAP threshold: {reason}", file=sys.stderr)
         return 1
-    worst = max(entry.crap for entry in entries)
+    worst = max(_scored(entries))
     if worst > options.threshold:
         print(
             f"CRAP threshold exceeded: {worst} > {options.threshold}",

@@ -12,7 +12,7 @@ module named `tests`.
 import re
 from pathlib import Path
 
-from crapper.languages.rust_cfg import scoped_predicates, only_for_tests
+from crapper.languages.rust_cfg import features, only_for_tests, scoped_predicates
 from crapper.languages.treesitter import (
     absolute_path as _absolute,
     binary_logic,
@@ -169,6 +169,10 @@ def _is_production_function(data: bytes, node) -> bool:
             and not is_test_code(data, node))
 
 
+def _cfg_features(data: bytes, node) -> tuple[str, ...]:
+    return tuple(sorted({name for predicate in scoped_predicates(data, node) for name in features(predicate)}))
+
+
 def _record_function(data: bytes, node, modules: list[str], path: str) -> Function | None:
     if not _is_production_function(data, node):
         return None
@@ -183,6 +187,7 @@ def _record_function(data: bytes, node, modules: list[str], path: str) -> Functi
         end_line=end_line(node),
         path=path,
         language="rust",
+        cfg_features=_cfg_features(data, node),
     )
 
 

@@ -1,4 +1,4 @@
-from crapper.model import Entry, RunInfo
+from crapper.model import NOT_BUILT, Entry, RunInfo
 
 
 def _format_coverage(coverage: float | None) -> str:
@@ -7,10 +7,19 @@ def _format_coverage(coverage: float | None) -> str:
     return f"{coverage:5.1f}%"
 
 
-def _format_crap(score: float | None) -> str:
-    if score is None:
-        return "     N/A"
-    return f"{score:8.1f}"
+def _format_crap(entry: Entry) -> str:
+    if entry.na_reason == NOT_BUILT:
+        return "not built"
+    if entry.crap is None:
+        return f"{'N/A':>9}"
+    return f"{entry.crap:9.1f}"
+
+
+def _not_built_line(entries: list[Entry]) -> list[str]:
+    count = sum(entry.na_reason == NOT_BUILT for entry in entries)
+    if not count:
+        return []
+    return [f"Not built: {count} (behind a cfg feature the coverage run did not enable; not counted by --threshold)"]
 
 
 def _run_lines(run: RunInfo | None) -> list[str]:
@@ -34,11 +43,11 @@ def format_report(entries: list[Entry], run: RunInfo | None = None) -> str:
         )
     header = (
         f"{'Function':<{name_width}} {'Namespace':<{namespace_width}} "
-        f"{'CC':>4} {'Cov%':>7} {'CRAP':>8}"
+        f"{'CC':>4} {'Cov%':>7} {'CRAP':>9}"
     )
     separator = "-" * len(header)
     languages = ", ".join(sorted({entry.language for entry in entries}))
-    lines = ["CRAP Report", "===========", *_run_lines(run)]
+    lines = ["CRAP Report", "===========", *_run_lines(run), *_not_built_line(entries)]
     if languages:
         lines.append(f"Languages: {languages}")
         lines.append("")
@@ -47,7 +56,7 @@ def format_report(entries: list[Entry], run: RunInfo | None = None) -> str:
         lines.append(
             f"{entry.name:<{name_width}} {entry.namespace:<{namespace_width}} "
             f"{entry.complexity:4d} {_format_coverage(entry.coverage)} "
-            f"{_format_crap(entry.crap)}"
+            f"{_format_crap(entry)}"
         )
     lines.append("")
     return "\n".join(lines)
