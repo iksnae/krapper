@@ -7,20 +7,19 @@ Find complex, under-tested functions in Swift, Go, Rust and TypeScript. Clojure,
 Install with [uv](https://docs.astral.sh/uv/). Krapper needs Python 3.11+; this command selects Python 3.12:
 
 ```sh
-uv tool install --python 3.12 https://github.com/iksnae/krapper/releases/download/v0.3.1/krapper-0.3.1-py3-none-any.whl
+uv tool install --python 3.12 https://github.com/iksnae/krapper/releases/download/v0.4.0/krapper-0.4.0-py3-none-any.whl
 ```
 
-Add `--reinstall` to upgrade an existing installation. [Release downloads](https://github.com/iksnae/krapper/releases/tag/v0.3.1) include checksums.
+Add `--reinstall` to upgrade an existing installation. [Release downloads](https://github.com/iksnae/krapper/releases/tag/v0.4.0) include checksums.
 
-Scores depend on the tree-sitter parser versions, which the report header and `.metrics/crap.edn` record. Releases after 0.3.1 also publish `krapper-<version>-requirements.txt`, which pins every dependency and the wheel by version and hash. To install the same parsers on every machine, pass it as a constraint (uv checks versions, not hashes):
+Scores depend on the tree-sitter parser versions, which the report header and `.metrics/crap.edn` record. Each release also publishes `krapper-<version>-requirements.txt`, which pins every dependency and the wheel by version and hash. To install the same parsers on every machine, pass it as a constraint (uv checks versions, not hashes):
 
 ```sh
-v=X.Y.Z   # a release after 0.3.1
-r="https://github.com/iksnae/krapper/releases/download/v$v"
-uv tool install --python 3.12 --constraint "$r/krapper-$v-requirements.txt" "$r/krapper-$v-py3-none-any.whl"
+r=https://github.com/iksnae/krapper/releases/download/v0.4.0
+uv tool install --python 3.12 --constraint $r/krapper-0.4.0-requirements.txt $r/krapper-0.4.0-py3-none-any.whl
 ```
 
-To also verify every hash, install into a virtual environment with `pip install --require-hashes -r "$r/krapper-$v-requirements.txt"`.
+To also verify every hash, install into a virtual environment with `pip install --require-hashes -r $r/krapper-0.4.0-requirements.txt`.
 
 ## Use
 
