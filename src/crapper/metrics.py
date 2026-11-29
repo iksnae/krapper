@@ -42,11 +42,23 @@ def _file(path: str, root: Path | None) -> str:
     return Path(os.path.relpath(path, root)).as_posix()
 
 
-def _edn_run(run: RunInfo | None) -> str:
-    if run is None or not run.parsers:
+def _edn_parsers(run: RunInfo) -> str:
+    if not run.parsers:
         return ""
     pairs = ", ".join(f"{_edn_string(name)} {_edn_string(version)}" for name, version in run.parsers)
     return "\n :parsers {" + pairs + "}"
+
+
+def _edn_excluded(run: RunInfo) -> str:
+    if not run.excluded:
+        return ""
+    return "\n :excluded [" + " ".join(_edn_string(path) for path in run.excluded) + "]"
+
+
+def _edn_run(run: RunInfo | None) -> str:
+    if run is None:
+        return ""
+    return _edn_parsers(run) + _edn_excluded(run)
 
 
 def render_edn(entries: list[Entry], root: Path | None = None, run: RunInfo | None = None) -> str:
@@ -61,8 +73,9 @@ def render_edn(entries: list[Entry], root: Path | None = None, run: RunInfo | No
     `:line` moves when the file is edited, so it locates a function and does
     not identify it across snapshots.
 
-    `:parsers` maps each parser distribution to its installed version. It
-    follows `:entries` and is left out when `run` records none.
+    `:parsers` maps each parser distribution to its installed version.
+    `:excluded` lists the paths `--exclude` removed. Both follow `:entries`
+    and are left out when empty.
     """
 
     rows = []
