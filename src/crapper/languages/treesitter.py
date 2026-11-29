@@ -1,7 +1,23 @@
 """Shared tree-sitter helpers for Java, Go, TypeScript, Rust, and Python."""
 
 from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+
+PARSER_DISTRIBUTIONS = ("tree-sitter", "tree-sitter-language-pack")
+
+
+def _installed(distribution: str) -> str:
+    try:
+        return version(distribution)
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def parser_versions() -> tuple[tuple[str, str], ...]:
+    """Installed version of each parser distribution complexity comes from."""
+
+    return tuple((name, _installed(name)) for name in PARSER_DISTRIBUTIONS)
 
 
 @lru_cache(maxsize=None)

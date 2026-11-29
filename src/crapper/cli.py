@@ -32,7 +32,9 @@ from crapper.integrity import (
     unverified_swift_packages,
     verify,
 )
+from crapper.languages.treesitter import parser_versions
 from crapper.metrics import write_metrics
+from crapper.model import RunInfo
 from crapper.report import format_report
 from crapper.runners import run_coverage
 
@@ -397,8 +399,9 @@ def _run_selection(options: Options, root: Path, files: list[Path]) -> int:
         print("No source files to analyze.")
         return 1 if options.threshold is not None or options.coverage_command else 0
     entries = _analyze_selection(options, root, files)
-    metrics = write_metrics(entries, root)
-    print(format_report(entries), end="", flush=True)
+    info = RunInfo(parsers=parser_versions())
+    metrics = write_metrics(entries, root, info)
+    print(format_report(entries, info), end="", flush=True)
     print(f"Wrote {metrics}", file=sys.stderr)
     return _threshold_status(options, entries)
 

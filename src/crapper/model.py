@@ -32,3 +32,12 @@ class Entry:
     language: str
     # First line of the function in `path`. None when the reader did not record it.
     line: int | None = None
+
+
+@dataclass(frozen=True)
+class RunInfo:
+    """Facts about one run that apply to every entry of its report."""
+
+    # (distribution, version) of each parser package the scores came from.
+    # Two reports are comparable only when these match.
+    parsers: tuple[tuple[str, str], ...] = ()
