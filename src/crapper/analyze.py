@@ -1,12 +1,14 @@
 """Turn source files and coverage into CRAP entries."""
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from crapper.coverage import CoverageBundle
 from crapper.crap import make_entry, sort_entries
 from crapper.discover import language_of
 from crapper.languages import functions_in_file
+from crapper.languages.rust_modules import module_features
 from crapper.model import NOT_BUILT, Entry, Function
 
 
@@ -39,6 +41,14 @@ def _coverage(bundle: CoverageBundle | None, function: Function) -> tuple[float 
     return found, None
 
 
+def _gated(function: Function, module_gates: tuple[str, ...]) -> Function:
+    """`function` with the features that gate its module file through a declaration."""
+
+    if not module_gates:
+        return function
+    return replace(function, cfg_features=tuple(sorted({*function.cfg_features, *module_gates})))
+
+
 def _source_path(file: Path, root: Path) -> str:
     try:
         return file.relative_to(root).as_posix()
@@ -54,6 +64,7 @@ def analyze_files(
     root = project_root.resolve()
     if bundle is not None:
         bundle.bind_sources([_source_path(file.resolve(), root) for file in files])
+    gates = module_features(files)
     entries: list[Entry] = []
     for file in files:
         file = file.resolve()
@@ -63,5 +74,6 @@ def analyze_files(
         source = file.read_text(encoding="utf-8", errors="replace")
         relative = _source_path(file, root)
         for function in functions_in_file(language, source, relative, str(root)):
+            function = _gated(function, gates.get(file, ()))
             entries.append(make_entry(function, *_coverage(bundle, function)))
     return sort_entries(entries)

@@ -127,3 +127,52 @@ def test_a_gate_with_only_not_built_entries_cannot_pass(capsys):
 
 def test_entries_without_a_reason_attribute_still_gate():
     assert _gate([SimpleNamespace(crap=1.0)]) == 0
+
+
+def _crate(root, files):
+    (root / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    for relative, text in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root.resolve()
+
+
+def test_a_feature_on_a_module_declaration_gates_its_file_and_modules_below(tmp_path):
+    from crapper.languages.rust_modules import module_features
+
+    root = _crate(tmp_path, {
+        "src/lib.rs": '#[cfg(feature = "pdf")]\nmod pdf;\nmod plain;\n#[cfg(test)]\nmod t;\n',
+        "src/pdf.rs": '#[cfg(feature = "zip")]\nmod inner;\nmod open;\n',
+        "src/pdf/inner.rs": "fn i() {}\n",
+        "src/pdf/open.rs": "fn o() {}\n",
+        "src/plain.rs": "fn p() {}\n",
+        "src/t.rs": "fn t() {}\n",
+    })
+    found = {path.relative_to(root).as_posix(): gates for path, gates in module_features([root / "src/lib.rs"]).items()}
+    assert found == {"src/pdf.rs": ("pdf",), "src/pdf/inner.rs": ("pdf", "zip"), "src/pdf/open.rs": ("pdf",)}
+
+
+def test_functions_in_a_feature_gated_module_file_are_not_built(tmp_path, capsys):
+    root = _crate(tmp_path, {
+        "src/lib.rs": 'pub fn always() {}\n#[cfg(feature = "pdf")]\nmod pdf;\n',
+        "src/pdf.rs": "pub fn render(x: u8) -> u8 { if x > 1 { 1 } else { 0 } }\n",
+    })
+    bundle = CoverageBundle(lcov=parse_lcov("SF:src/lib.rs\nDA:1,1\nend_of_record\n"), root=root)
+    entries = {entry.name: entry for entry in analyze_files(sorted((root / "src").glob("*.rs")), root, bundle)}
+    assert entries["render"].na_reason == NOT_BUILT
+    assert entries["always"].crap == 1.0
+    assert "Not built: src/pdf.rs:1 (cfg feature pdf)" in capsys.readouterr().err
+
+
+def test_declarations_are_reread_when_a_file_changes(tmp_path):
+    import os
+
+    from crapper.languages.rust_modules import module_features
+
+    root = _crate(tmp_path, {"src/lib.rs": "mod m;\n", "src/m.rs": "fn f() {}\n"})
+    assert module_features([root / "src/lib.rs"]) == {}
+    lib = root / "src/lib.rs"
+    lib.write_text('#[cfg(feature = "x")]\nmod m;\n', encoding="utf-8")
+    os.utime(lib, ns=(1, 1))
+    assert module_features([lib]) == {(root / "src/m.rs"): ("x",)}

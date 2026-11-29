@@ -114,8 +114,9 @@ Rust files compiled only for tests are skipped: a module declared with
 #[cfg(test)] or named tests, and every module declared below one. So are
 functions marked #[cfg(test)] or inside such a module.
 
-A Rust function under a cfg that mentions a Cargo feature, on itself or an
-enclosing module, impl or file, and absent from the coverage report, was not
+A Rust function under a cfg that mentions a Cargo feature, on itself, an
+enclosing module, impl or file, or the mod declaration that loads its file,
+and absent from the coverage report, was not
 compiled in the measured build. It is reported as "not built", and
 --threshold does not count it as missing coverage. Every other N/A still
 fails the gate.
